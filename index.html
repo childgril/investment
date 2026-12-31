@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>投資管理系統</title>
+<meta name="claude:search" content="個人投資組合追蹤工具，記錄 FCN 連動債、基金、債券的買進賣出、配息、報價和損益。有多幣別匯率計算、換匯紀錄、總覽分析，並用 File System Access API 存到使用者自己的雲端硬碟（OneDrive / iCloud / Google Drive）做跨裝置同步。側欄分頁式單頁應用。">
+
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f5f4f0;--sur:#fff;--sur2:#f0ede8;--bdr:#e0dbd3;--tx:#1a1816;--tx2:#6b6560;--tx3:#a09a94;--ac:#2a4a3e;--ac2:#4a7c6a;--gd:#c8963e;--gdl:#fdf3e3;--gn:#2d6a4f;--gnl:#eaf4ee;--rd:#8b2635;--rdl:#faeaec;--bl:#1e3a5f;--bll:#e8f0f8;--pu:#4a2d6a;--pul:#f0eaf8;--mono:'DM Mono',monospace;--sans:'Noto Sans TC',sans-serif;--r:8px;--rl:14px;}
@@ -229,112 +231,66 @@ input[readonly]{background:var(--sur2);color:var(--tx2);}
     <div class="ni" data-sec="bondreport" onclick="showSec('bondreport')"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 13l3-4 3 2 4-6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="5" r="1.3" fill="currentColor"/></svg>債券報表分析</div>
   </div>
   <div class="sbf">最後更新：<span id="last-update">—</span>
-    <span id="sync-status" style="font-size:14px;color:var(--gn);margin-left:6px;"></span>
+    <span id="sync-status" style="font-size:12px;margin-left:4px;"></span>
     <div style="display:flex;gap:6px;margin-top:8px;align-items:center;">
-      <button class="btn btnsm" onclick="syncToGist().then(ok=>alert(ok?'✓ 已同步到雲端':'✗ 同步失敗，請先設定 Token'))" style="flex:1;font-size:13px;line-height:1.3;padding:6px 4px;background:var(--gnl);border-color:var(--gn);color:var(--gn);"><div style="font-size:18px;">☁</div><div>同步雲端</div></button>
-      <button class="btn btnsm" onclick="loadFromGist().then(ts=>ts?(alert('✓ 已從雲端載入'),location.reload()):alert('✗ 載入失敗，請先設定 Gist ID'))" style="flex:1;font-size:13px;line-height:1.3;padding:6px 4px;"><div style="font-size:18px;">⬇</div><div>雲端載入</div></button>
+      <button class="btn btnsm" onclick="cloudSyncNow()" style="flex:1;font-size:13px;line-height:1.3;padding:6px 4px;background:var(--gnl);border-color:var(--gn);color:var(--gn);" title="立即上傳到同步檔"><div style="font-size:16px;">☁</div><div>立即同步</div></button>
+      <button class="btn btnsm" onclick="cloudSyncPull()" style="flex:1;font-size:13px;line-height:1.3;padding:6px 4px;" title="從同步檔重新載入"><div style="font-size:16px;">⬇</div><div>雲端載入</div></button>
       <button class="btn btnsm" onclick="openSettingsModal()" style="font-size:14px;padding:4px 8px;" title="設定">⚙</button>
     </div>
-    <div id="gist-status" style="font-size:11px;color:var(--tx3);margin-top:4px;text-align:center;"></div>
+    <div id="gist-status" style="font-size:11px;color:var(--tx3);margin-top:4px;text-align:center;line-height:1.4;"></div>
     <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(this)">
   </div>
 </nav>
 
 <!-- 設定 Modal -->
 <div class="mo" id="settings-modal" onclick="if(event.target===this)closeSettingsModal()">
-  <div class="mb2" style="width:600px;max-height:92vh;overflow-y:auto;">
-    <div class="mh"><h3>⚙ 雲端與資料設定</h3><button class="mc" onclick="closeSettingsModal()">×</button></div>
+  <div class="mb2" style="width:560px;max-height:92vh;overflow-y:auto;">
+    <div class="mh"><h3>⚙ 雲端同步設定</h3><button class="mc" onclick="closeSettingsModal()">×</button></div>
 
-    <!-- 模式切換：擁有者 vs 觀看者 -->
-    <div style="background:var(--sur2);border-radius:8px;padding:12px;margin-bottom:14px;">
-      <div style="font-size:14px;font-weight:600;margin-bottom:8px;">使用模式</div>
-      <div style="display:flex;gap:8px;">
-        <label style="flex:1;cursor:pointer;padding:10px;border:2px solid var(--bdr);border-radius:8px;background:var(--bg);" id="mode-owner-label">
-          <input type="radio" name="user-mode" value="owner" checked onchange="updateSettingsMode()" style="margin-right:6px;">
-          <strong>📝 擁有者（讀寫）</strong>
-          <div style="font-size:11px;color:var(--tx3);margin-top:4px;">會寫入資料的主要使用者</div>
-        </label>
-        <label style="flex:1;cursor:pointer;padding:10px;border:2px solid var(--bdr);border-radius:8px;background:var(--bg);" id="mode-viewer-label">
-          <input type="radio" name="user-mode" value="viewer" onchange="updateSettingsMode()" style="margin-right:6px;">
-          <strong>👀 觀看者（唯讀）</strong>
-          <div style="font-size:11px;color:var(--tx3);margin-top:4px;">家人開啟看資料</div>
-        </label>
-      </div>
+    <!-- 這台電腦名稱 -->
+    <div class="fgrp" style="margin-bottom:14px;">
+      <label>這台電腦名稱</label>
+      <input type="text" id="set-device-name" placeholder="例如：公司筆電 / 家裡 Mac" style="width:260px;">
+      <div class="hint">多台同步時用來辨識是哪一台存檔的</div>
     </div>
 
-    <!-- 擁有者設定 -->
-    <div id="settings-owner" style="display:block;">
-      <div style="background:var(--gnl);border-radius:8px;padding:12px;margin-bottom:14px;">
-        <div style="font-size:14px;font-weight:600;color:var(--ac);margin-bottom:6px;">📋 擁有者設定步驟</div>
-        <ol style="font-size:13px;color:var(--tx2);padding-left:20px;line-height:1.7;margin:0;">
-          <li>建立 GitHub Token（勾 gist 權限）</li>
-          <li>把 Token 貼到下方</li>
-          <li>點「☁ 同步雲端」首次上傳資料</li>
-          <li>把產生的 Gist ID 設為公開（公共可讀）</li>
-          <li>把 Gist ID 傳給家人</li>
-        </ol>
+    <!-- 同步檔連結區 -->
+    <div style="background:var(--sur2);border-radius:8px;padding:14px;margin-bottom:14px;">
+      <div style="font-size:14px;font-weight:600;color:var(--tx);margin-bottom:10px;">☁ 同步檔</div>
+      <div id="sync-file-area">
+        <!-- 動態渲染，在 openSettingsModal 時更新 -->
       </div>
-
-      <div class="fgrp" style="margin-bottom:12px;">
-        <label>GitHub Token <span style="color:var(--rd)">*必要</span></label>
-        <input type="password" id="set-token" placeholder="ghp_xxxxxxxxxxxxxxxxxx">
-        <div class="hint">
-          <a href="https://github.com/settings/tokens/new?scopes=gist&description=FCN%20Tracker" target="_blank" style="color:var(--ac2)">→ 點此建立新 Token</a>（勾 gist 權限後 Generate）
-        </div>
+      <div class="hint" style="margin-top:12px;color:var(--tx2);line-height:1.7;">
+        資料只存在<strong>你自己的雲端硬碟</strong>（OneDrive / iCloud Drive / Google Drive 同步資料夾）內的一個 .json 檔，不經過任何第三方伺服器。<br>
+        修改後約 1.5 秒自動存檔；切回這個視窗時會自動檢查另一台有沒有更新。<br>
+        <span style="color:var(--rd)">⚠ 請避免兩台同時修改。</span>
       </div>
-
-      <div class="fgrp" style="margin-bottom:12px;">
-        <label>Gist ID（首次同步後自動產生）</label>
-        <input type="text" id="set-gist-id" placeholder="同步後自動填入" readonly style="background:var(--sur2);">
-        <div class="hint" id="gist-id-hint" style="display:none;">
-          <button class="btn btnsm" onclick="copyShareLink()">📋 複製分享 ID</button>
-          <button class="btn btnsm" onclick="openGistOnGitHub()" style="margin-left:6px;">🔗 在 GitHub 上開啟（設為公開）</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 觀看者設定 -->
-    <div id="settings-viewer" style="display:none;">
-      <div style="background:var(--bll);border-radius:8px;padding:12px;margin-bottom:14px;">
-        <div style="font-size:14px;font-weight:600;color:var(--bl);margin-bottom:6px;">👀 觀看者設定步驟</div>
-        <ol style="font-size:13px;color:var(--tx2);padding-left:20px;line-height:1.7;margin:0;">
-          <li>從擁有者取得 Gist ID（一串英文數字）</li>
-          <li>貼到下方欄位</li>
-          <li>點「儲存並載入」</li>
-          <li>之後每次打開網頁會自動載入最新資料</li>
-        </ol>
-      </div>
-
-      <div class="fgrp" style="margin-bottom:12px;">
-        <label>Gist ID</label>
-        <input type="text" id="set-viewer-gist-id" placeholder="例如：bf8707eb71000f97cfb6cfb9267aaf67">
-        <div class="hint">擁有者設為公開的 Gist 不需要 Token 即可讀取</div>
+      <div class="hint" style="margin-top:8px;color:var(--tx3);font-size:11px;">
+        ※ 需要 Chrome / Edge / Opera 等支援 File System Access API 的瀏覽器（Safari、Firefox 不支援）
       </div>
     </div>
 
     <!-- 進階：匯出匯入 -->
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px;">
-      <div style="font-size:14px;font-weight:600;margin-bottom:8px;">📦 本機備份</div>
+      <div style="font-size:14px;font-weight:600;margin-bottom:8px;">📦 本機備份（檔案）</div>
       <div style="display:flex;gap:8px;">
         <button class="btn btnsm" onclick="exportData();" style="flex:1;">📤 匯出 JSON</button>
         <button class="btn btnsm" onclick="document.getElementById('import-file').click();" style="flex:1;">📥 匯入 JSON</button>
       </div>
-      <div class="hint" style="margin-top:6px;">不使用雲端時也可用 JSON 檔交換資料</div>
+      <div class="hint" style="margin-top:6px;">定期匯出一份存到 Google Drive / Dropbox 當備份</div>
     </div>
 
-    <!-- 危險區：清空所有資料（給家人開新帳用） -->
+    <!-- 危險區：清空所有資料 -->
     <div style="border:1px solid var(--rd);border-radius:8px;padding:12px;margin-top:16px;background:var(--rdl);">
       <div style="font-size:14px;font-weight:700;margin-bottom:6px;color:var(--rd);">⚠️ 危險區：清空並留白</div>
       <div class="hint" style="margin-bottom:8px;color:var(--tx2);">
-        清空<strong>這台裝置</strong>上所有投資資料（FCN、基金、債券、配息、匯率、報價），回到完全空白狀態。<br>
-        適合給家人開新帳用。<strong>此動作無法復原</strong>，建議先匯出 JSON 備份！
+        清空<strong>這台裝置</strong>上所有投資資料，回到完全空白狀態。<strong>此動作無法復原</strong>，建議先匯出 JSON 備份！
       </div>
-      <button class="btn btnsm" onclick="wipeAllData()" style="width:100%;background:var(--rd);color:#fff;border-color:var(--rd);">🗑 清空所有資料（開新帳）</button>
+      <button class="btn btnsm" onclick="wipeAllData()" style="width:100%;background:var(--rd);color:#fff;border-color:var(--rd);">🗑 清空所有資料</button>
     </div>
 
     <div class="mba" style="margin-top:18px;">
-      <button class="btn" onclick="closeSettingsModal()">取消</button>
-      <button class="btn btnp" onclick="saveSettings()">儲存設定</button>
+      <button class="btn btnp" onclick="saveSettings()">儲存裝置名稱並關閉</button>
     </div>
   </div>
 </div>
@@ -889,7 +845,7 @@ MU
     <div><div class="pt">基金清單</div><div class="ps">記錄每筆基金投資，追蹤配息紀錄</div></div>
     <div style="display:flex;gap:8px;align-items:center;">
       <span id="fund-nav-updated" style="font-size:16px;color:var(--tx3)"></span>
-      <button class="btn btnsm" onclick="(async()=>{const btn=this;btn.textContent='抓取中…';btn.disabled=true;const ts=await fetchGistNav();if(ts){const d=new Date(ts);document.getElementById('fund-nav-updated').textContent='淨值更新：'+d.toLocaleDateString('zh-TW')+' '+d.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});fundRender();btn.textContent='↻ 更新淨值';}else{btn.textContent='失敗，請設定Token';}btn.disabled=false;})()" id="fund-nav-btn">↻ 更新淨值</button>
+      <button class="btn btnsm" onclick="(async()=>{const btn=this;btn.textContent='抓取中…';btn.disabled=true;const ts=await fetchGistNav();if(ts){const d=new Date(ts);document.getElementById('fund-nav-updated').textContent='淨值更新：'+d.toLocaleDateString('zh-TW')+' '+d.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});fundRender();btn.textContent='↻ 更新淨值';}else{btn.textContent='抓取失敗，請稍後再試';}btn.disabled=false;})()" id="fund-nav-btn">↻ 更新淨值</button>
       <button class="btn btnsm" onclick="fundOpenForm()">＋ 新增基金</button>
     </div>
   </div>
@@ -2545,7 +2501,7 @@ function saveHoldDetail(){
 
 // ── FX LOG ──────────────────────────────────────────────────
 let FXL=JSON.parse(localStorage.getItem('fcnfxl')||'[]');
-function saveFXL(){localStorage.setItem('fcnfxl',JSON.stringify(FXL));}
+function saveFXL(){localStorage.setItem('fcnfxl',JSON.stringify(FXL));syncToGist();}
 
 const PAIRS={
   // rate = how many "to" units per 1 "from" unit
@@ -2884,7 +2840,7 @@ document.addEventListener('input',e=>{
 
 // ── QUOTE FCN ───────────────────────────────────────────────
 let QT=JSON.parse(localStorage.getItem('fcnQT')||'[]');
-function saveQT(){localStorage.setItem('fcnQT',JSON.stringify(QT));}
+function saveQT(){localStorage.setItem('fcnQT',JSON.stringify(QT));syncToGist();}
 
 function initQuote(){
   quoteRenderTables();
@@ -3440,7 +3396,7 @@ if(FD&&FD.some(r=>r.url===undefined)){
   FD=FD.map(r=>({...r,url:r.url!==undefined?r.url:(urlMap[r.isin]||'')}));
   localStorage.setItem('fcnFD',JSON.stringify(FD));
 }
-function saveFD(){localStorage.setItem('fcnFD',JSON.stringify(FD));}
+function saveFD(){localStorage.setItem('fcnFD',JSON.stringify(FD));syncToGist();}
 
 // 自動為缺少 seq 的基金分配序號（依幣別分組，每組獨立編號，依買進日由舊到新）
 (function ensureFundSeq(){
@@ -3460,17 +3416,82 @@ function saveFD(){localStorage.setItem('fcnFD',JSON.stringify(FD));}
 const GIST_NAV_ID='c1ecf1eadce99ef4807064c9bf16e669';
 const GITHUB_USER='childgril';
 let gistNavCache={};
-let _gistDataId=localStorage.getItem('fcnGistDataId')||'';
-function getToken(){return localStorage.getItem('fcnGithubToken')||'';}
-function setToken(t){localStorage.setItem('fcnGithubToken',t);}
+// ─── 雲端同步：File System Access API ───
+// 使用者挑一個放在 OneDrive / iCloud Drive / Google Drive 同步資料夾裡的 .json 檔
+// FileHandle 儲存在 IndexedDB，localStorage 存裝置名稱與最後同步時間
+let _syncHandle = null;           // 檔案 handle（記憶體中）
+let _syncFileName = '';           // 檔案顯示名稱
+let _syncLastKnownMtime = 0;      // 上次已知的檔案修改時間（避免 focus 時誤判為更新）
+let _syncSaveTimer = null;        // debounce 存檔計時器
+let _syncSuspended = false;       // 處理中時暫停自動同步，避免重入
+
+// ── IndexedDB：儲存 FileHandle ──
+function _syncOpenDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fcn-sync-db', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('handles');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function _syncSaveHandle(handle) {
+  const db = await _syncOpenDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, 'syncFile');
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function _syncLoadHandle() {
+  try {
+    const db = await _syncOpenDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get('syncFile');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (e) { return null; }
+}
+async function _syncClearHandle() {
+  try {
+    const db = await _syncOpenDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete('syncFile');
+      tx.oncomplete = () => resolve();
+    });
+  } catch (e) {}
+}
+
+// ── 檢查瀏覽器是否支援 ──
+function syncSupported() {
+  return 'showSaveFilePicker' in window && 'showOpenFilePicker' in window;
+}
+
+// ── 裝置名稱 ──
+function getDeviceName() { return localStorage.getItem('fcnDeviceName') || ''; }
+function setDeviceName(n) { localStorage.setItem('fcnDeviceName', (n||'').trim()); }
+
+// 保留舊 API 相容（避免其他地方呼叫舊名字時爆）
+let _gistDataId = '';
+function getToken() { return ''; }
+function setToken(t) {}
+function getSyncId() { return ''; }  // deprecated
 
 async function fetchGistNav(){
   try{
-    const token=getToken();
-    if(!token){alert('請先點「🔑 設定 GitHub Token」');return null;}
-    const headers={'Accept':'application/vnd.github.v3+json','Authorization':'token '+token};
+    // 讀取公開的淨值 Gist（不需要 Token）
+    const headers={'Accept':'application/vnd.github.v3+json'};
     const resp=await fetch('https://api.github.com/gists/'+GIST_NAV_ID,{headers,signal:AbortSignal.timeout(10000)});
-    if(!resp.ok){console.log('Gist API error:',resp.status);return null;}
+    if(!resp.ok){
+      console.log('Gist API error:',resp.status);
+      if (resp.status === 403) {
+        alert('GitHub API 達到匿名存取限額，請稍後再試（通常一小時後恢復）');
+      }
+      return null;
+    }
     const j=await resp.json();
     const content=j?.files?.['fund_nav.json']?.content;
     if(!content){console.log('No fund_nav.json in gist');return null;}
@@ -3503,83 +3524,278 @@ async function fetchGistNav(){
   return null;
 }
 
-// ── 投資資料同步到 Gist ──
-async function syncToGist(){
-  // 觀看者模式不允許上傳
-  if (localStorage.getItem('fcnUserMode') === 'viewer') {
-    console.log('觀看者模式不能上傳');
+// ── 蒐集所有要同步的本機資料 ──
+function _syncCollectData() {
+  return {
+    savedAt: new Date().toISOString(),
+    savedBy: getDeviceName() || '未命名裝置',
+    fcnv3: JSON.parse(localStorage.getItem('fcnv3')||'[]'),
+    fcnfxl: JSON.parse(localStorage.getItem('fcnfxl')||'[]'),
+    fcnQT: JSON.parse(localStorage.getItem('fcnQT')||'[]'),
+    fcnFD: JSON.parse(localStorage.getItem('fcnFD')||'[]'),
+    fcnFDDist: JSON.parse(localStorage.getItem('fcnFDDist')||'{}'),
+    fcnBD: JSON.parse(localStorage.getItem('fcnBD')||'[]'),
+    fcnBDDist: JSON.parse(localStorage.getItem('fcnBDDist')||'{}'),
+    fcnEV3: JSON.parse(localStorage.getItem('fcnEV3')||'[]'),
+    fcnJpyFx: localStorage.getItem('fcnJpyFx') || '',
+  };
+}
+
+// ── 把資料寫回 localStorage ──
+function _syncApplyData(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.fcnv3) localStorage.setItem('fcnv3', JSON.stringify(data.fcnv3));
+  if (data.fcnfxl) localStorage.setItem('fcnfxl', JSON.stringify(data.fcnfxl));
+  if (data.fcnQT) localStorage.setItem('fcnQT', JSON.stringify(data.fcnQT));
+  if (data.fcnFD) localStorage.setItem('fcnFD', JSON.stringify(data.fcnFD));
+  if (data.fcnFDDist) localStorage.setItem('fcnFDDist', JSON.stringify(data.fcnFDDist));
+  if (data.fcnBD) localStorage.setItem('fcnBD', JSON.stringify(data.fcnBD));
+  if (data.fcnBDDist) localStorage.setItem('fcnBDDist', JSON.stringify(data.fcnBDDist));
+  if (data.fcnEV3) localStorage.setItem('fcnEV3', JSON.stringify(data.fcnEV3));
+  if (data.fcnJpyFx) localStorage.setItem('fcnJpyFx', data.fcnJpyFx);
+  localStorage.removeItem('fcnWiped');
+  return true;
+}
+
+// ── 檢查 / 要求檔案權限 ──
+async function _syncEnsurePermission(mode) {
+  if (!_syncHandle) return false;
+  try {
+    const opts = { mode };
+    const q = await _syncHandle.queryPermission(opts);
+    if (q === 'granted') return true;
+    const r = await _syncHandle.requestPermission(opts);
+    return r === 'granted';
+  } catch (e) { return false; }
+}
+
+// ── 寫入同步檔 ──
+async function _syncWrite(silent = true) {
+  if (!_syncHandle || _syncSuspended) return false;
+  if (!await _syncEnsurePermission('readwrite')) {
+    if (!silent) alert('沒有檔案寫入權限');
     return false;
   }
-  const tk = getToken();
-  if (!tk) {
-    console.log('未設定 Token');
+  _syncSuspended = true;
+  try {
+    const data = _syncCollectData();
+    const writable = await _syncHandle.createWritable();
+    await writable.write(JSON.stringify(data, null, 2));
+    await writable.close();
+    // 更新 mtime 快取（讀新檔）
+    try {
+      const f = await _syncHandle.getFile();
+      _syncLastKnownMtime = f.lastModified;
+    } catch(e) {}
+    localStorage.setItem('fcnLastSync', data.savedAt);
+    updateSyncStatus();
+    return true;
+  } catch (e) {
+    console.log('sync write error:', e);
+    if (!silent) alert('同步失敗：' + e.message);
     return false;
+  } finally {
+    _syncSuspended = false;
   }
-  const data={
-    savedAt:new Date().toISOString(),
-    fcnv3:JSON.parse(localStorage.getItem('fcnv3')||'[]'),
-    fcnfxl:JSON.parse(localStorage.getItem('fcnfxl')||'[]'),
-    fcnQT:JSON.parse(localStorage.getItem('fcnQT')||'[]'),
-    fcnFD:JSON.parse(localStorage.getItem('fcnFD')||'[]'),
-    fcnFDDist:JSON.parse(localStorage.getItem('fcnFDDist')||'{}'),
-    fcnBD:JSON.parse(localStorage.getItem('fcnBD')||'[]'),
-    fcnBDDist:JSON.parse(localStorage.getItem('fcnBDDist')||'{}'),
-  };
-  const content=JSON.stringify(data,null,2);
-  const headers={
-    'Authorization':'token '+tk,
-    'Accept':'application/vnd.github.v3+json',
-    'Content-Type':'application/json',
-  };
-  const payload={
-    description:'FCN投資系統 - 投資資料',
-    public:false,
-    files:{'fcn_data.json':{content}},
-  };
-  try{
-    let resp,result;
-    if(_gistDataId){
-      resp=await fetch('https://api.github.com/gists/'+_gistDataId,{method:'PATCH',headers,body:JSON.stringify(payload)});
+}
+
+// ── 讀取同步檔 ──
+async function _syncRead() {
+  if (!_syncHandle) return null;
+  if (!await _syncEnsurePermission('read')) return null;
+  try {
+    const file = await _syncHandle.getFile();
+    _syncLastKnownMtime = file.lastModified;
+    const text = await file.text();
+    if (!text.trim()) return null;
+    return JSON.parse(text);
+  } catch (e) {
+    console.log('sync read error:', e);
+    return null;
+  }
+}
+
+// ── 連結（建立/挑選）同步檔 ──
+async function cloudConnectFile() {
+  if (!syncSupported()) {
+    alert('你的瀏覽器不支援 File System Access API\n請改用 Chrome / Edge / Opera');
+    return;
+  }
+  // 問要「新建」還是「選既有」
+  const ans = prompt('要建立新同步檔還是連結既有的檔案？\n\n輸入 1 = 新建一個 .json（第一台用）\n輸入 2 = 連結既有檔案（換電腦時用）', '1');
+  if (ans === null) return;
+  try {
+    let handle;
+    if (ans.trim() === '2') {
+      [handle] = await window.showOpenFilePicker({
+        types: [{ description: 'JSON 檔', accept: { 'application/json': ['.json'] } }],
+        excludeAcceptAllOption: false,
+      });
     } else {
-      resp=await fetch('https://api.github.com/gists',{method:'POST',headers,body:JSON.stringify(payload)});
+      handle = await window.showSaveFilePicker({
+        suggestedName: '投資管理系統資料.json',
+        types: [{ description: 'JSON 檔', accept: { 'application/json': ['.json'] } }],
+      });
     }
-    result=await resp.json();
-    if(result.id){
-      _gistDataId=result.id;
-      localStorage.setItem('fcnGistDataId',_gistDataId);
-      return true;
+    _syncHandle = handle;
+    _syncFileName = handle.name;
+    await _syncSaveHandle(handle);
+
+    // 如果是選既有檔案，先嘗試讀取合併
+    if (ans.trim() === '2') {
+      const data = await _syncRead();
+      if (data && confirm(`✓ 已連結到「${handle.name}」\n\n裡面有「${data.savedBy || '未知'}」在 ${data.savedAt ? new Date(data.savedAt).toLocaleString('zh-TW') : '未知時間'} 存的資料。\n\n要用雲端資料覆蓋這台的資料嗎？\n（取消＝保留這台資料，下次同步會覆蓋雲端）`)) {
+        _syncApplyData(data);
+        alert('✓ 已載入雲端資料，頁面即將重新整理');
+        location.reload();
+        return;
+      }
+    } else {
+      // 新建，立刻寫一份
+      await _syncWrite(false);
+      alert(`✓ 已建立同步檔「${handle.name}」\n\n請確認這個檔案放在 OneDrive / iCloud / Google Drive 的同步資料夾裡。\n其他電腦開啟本網頁後，點「連結既有檔案」並選同一個檔即可同步。`);
     }
-  }catch(e){console.log('sync error:',e);}
+    updateSyncStatus();
+    renderSyncFileArea();
+  } catch (e) {
+    if (e.name !== 'AbortError') {
+      alert('連結失敗：' + e.message);
+    }
+  }
+}
+
+// ── 中斷連結 ──
+async function cloudDisconnect() {
+  if (!confirm('中斷同步連結？\n（檔案本身不會刪除，只是這台裝置不再自動同步）')) return;
+  _syncHandle = null;
+  _syncFileName = '';
+  _syncLastKnownMtime = 0;
+  await _syncClearHandle();
+  localStorage.removeItem('fcnLastSync');
+  updateSyncStatus();
+  renderSyncFileArea();
+}
+
+// ── 立即同步（手動按鈕） ──
+async function cloudSyncNow() {
+  if (!_syncHandle) {
+    alert('尚未連結同步檔\n請先點齒輪 ⚙ → 連結同步檔');
+    openSettingsModal();
+    return;
+  }
+  const ok = await _syncWrite(false);
+  if (ok) {
+    const stat = document.getElementById('sync-status');
+    if (stat) {
+      stat.textContent = '✓ 已同步';
+      stat.style.color = 'var(--gn)';
+      setTimeout(() => updateSyncStatus(), 3000);
+    }
+  }
+}
+
+// ── 雲端載入（手動按鈕） ──
+async function cloudSyncPull() {
+  if (!_syncHandle) {
+    alert('尚未連結同步檔\n請先點齒輪 ⚙ → 連結同步檔');
+    openSettingsModal();
+    return;
+  }
+  if (!confirm('⚠ 這會把本機資料替換成同步檔的資料\n（如果本機有未存檔的改動會遺失）\n\n確定從雲端載入嗎？')) return;
+  const data = await _syncRead();
+  if (!data) {
+    alert('載入失敗：檔案是空的或無法讀取');
+    return;
+  }
+  _syncApplyData(data);
+  alert(`✓ 已載入同步檔\n由「${data.savedBy || '未知'}」存於 ${data.savedAt ? new Date(data.savedAt).toLocaleString('zh-TW') : ''}\n頁面即將重新整理`);
+  location.reload();
+}
+
+// ── 自動同步（debounce 1.5 秒） ──
+// 向下相容：舊程式呼叫 syncToGist() 會導向這裡
+function syncToGist() {
+  if (!_syncHandle) return Promise.resolve(false);
+  if (_syncSaveTimer) clearTimeout(_syncSaveTimer);
+  _syncSaveTimer = setTimeout(() => _syncWrite(true), 1500);
+  return Promise.resolve(true);
+}
+
+// 向下相容 loadFromGist
+async function loadFromGist() {
+  const data = await _syncRead();
+  if (data) {
+    _syncApplyData(data);
+    return data.savedAt || true;
+  }
   return false;
 }
 
-// ── 從 Gist 讀取投資資料 ──
-async function loadFromGist(){
-  if(!_gistDataId)return false;
-  try{
-    const headers={'Accept':'application/vnd.github.v3+json'};
-    // 有 Token 用 Token（限額較高）；沒有 Token 仍可讀公開 Gist
-    const tk = getToken();
-    if(tk) headers['Authorization'] = 'token ' + tk;
-    const resp=await fetch('https://api.github.com/gists/'+_gistDataId,{headers});
-    if(!resp.ok){
-      console.log('load failed:', resp.status);
-      return false;
+// ── 視窗聚焦時檢查檔案是否被其他裝置更新 ──
+async function _syncCheckForUpdates() {
+  if (!_syncHandle || _syncSuspended) return;
+  try {
+    if (await _syncHandle.queryPermission({ mode: 'read' }) !== 'granted') return;
+    const file = await _syncHandle.getFile();
+    // 用 mtime 比較；寬容 2 秒避免自己剛存又觸發
+    if (file.lastModified > _syncLastKnownMtime + 2000) {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      _syncLastKnownMtime = file.lastModified;
+      const who = data.savedBy || '另一台裝置';
+      const when = data.savedAt ? new Date(data.savedAt).toLocaleString('zh-TW') : '';
+      if (confirm(`🔔 發現「${who}」在 ${when} 更新了同步檔。\n\n要套用那份資料到這台嗎？\n（取消＝保留這台資料，下次自動同步時會覆蓋雲端）`)) {
+        _syncApplyData(data);
+        location.reload();
+      }
     }
-    const j=await resp.json();
-    const content=j?.files?.['fcn_data.json']?.content;
-    if(!content)return false;
-    const data=JSON.parse(content);
-    if(data.fcnv3) localStorage.setItem('fcnv3',JSON.stringify(data.fcnv3));
-    if(data.fcnfxl) localStorage.setItem('fcnfxl',JSON.stringify(data.fcnfxl));
-    if(data.fcnQT) localStorage.setItem('fcnQT',JSON.stringify(data.fcnQT));
-    if(data.fcnFD) localStorage.setItem('fcnFD',JSON.stringify(data.fcnFD));
-    if(data.fcnFDDist) localStorage.setItem('fcnFDDist',JSON.stringify(data.fcnFDDist));
-    if(data.fcnBD) localStorage.setItem('fcnBD',JSON.stringify(data.fcnBD));
-    if(data.fcnBDDist) localStorage.setItem('fcnBDDist',JSON.stringify(data.fcnBDDist));
-    return data.savedAt;
-  }catch(e){console.log('load error:',e);}
-  return false;
+  } catch (e) { console.log('focus check error:', e); }
+}
+
+window.addEventListener('focus', _syncCheckForUpdates);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) _syncCheckForUpdates();
+});
+
+// ── 啟動時重新連接 handle ──
+(async function _syncInitHandle() {
+  const h = await _syncLoadHandle();
+  if (h) {
+    _syncHandle = h;
+    _syncFileName = h.name || '';
+    updateSyncStatus();
+  }
+})();
+
+// ── 同步檔區塊的 HTML 渲染 ──
+function renderSyncFileArea() {
+  const area = document.getElementById('sync-file-area');
+  if (!area) return;
+  if (!syncSupported()) {
+    area.innerHTML = `<div style="color:var(--rd);font-size:13px;padding:8px;background:var(--rdl);border-radius:6px;">
+      ⚠ 這個瀏覽器不支援 File System Access API<br>
+      請改用 Chrome / Edge / Opera
+    </div>`;
+    return;
+  }
+  if (_syncHandle) {
+    const ts = localStorage.getItem('fcnLastSync');
+    const tsLabel = ts ? new Date(ts).toLocaleString('zh-TW', { hour12: false }) : '尚未同步';
+    area.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span>同步檔：<strong style="color:var(--ac)">${_syncFileName}</strong></span>
+        <span style="color:var(--tx3);font-size:12px;">已同步 ${tsLabel}</span>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:10px;">
+        <button class="btn btnsm" onclick="cloudSyncNow()">☁ 立即同步</button>
+        <button class="btn btnsm" onclick="cloudSyncPull()">⬇ 從雲端載入</button>
+        <button class="btn btnsm" onclick="cloudDisconnect()" style="color:var(--rd);margin-left:auto;">✂ 中斷連結</button>
+      </div>`;
+  } else {
+    area.innerHTML = `
+      <div style="color:var(--tx3);font-size:13px;margin-bottom:8px;">尚未連結同步檔</div>
+      <button class="btn btnp btnsm" onclick="cloudConnectFile()">🔗 連結同步檔（新建或選現有）</button>`;
+  }
 }
 
 function initFund(){
@@ -3913,7 +4129,7 @@ function fundRender(){
 // ── FUND DISTRIBUTION (配息紀錄) ─────────────────────────
 // Storage: fdDist[fundId] = { 'YYYY-MM': { units, perUnit, total, rate } }
 let fdDist = JSON.parse(localStorage.getItem('fcnFDDist') || '{}');
-function saveFdDist() { localStorage.setItem('fcnFDDist', JSON.stringify(fdDist)); }
+function saveFdDist() { localStorage.setItem('fcnFDDist', JSON.stringify(fdDist)); syncToGist(); }
 
 function initFundDist() {
   fundDistRender('funddist-wrap');
@@ -4482,12 +4698,13 @@ function wipeAllData() {
     'fcnEVH',      // 評估 FCN 歷史快照
     'fcnlast',     // 最後更新時間
     'fcnJpyFx',    // 自訂 JPY 匯率
-    // 保留 fcnGithubToken 和 fcnGistDataId 讓使用者自己選擇是否清
+    'fcnLastSync', // 最後同步時間
+    // 保留 fcnDeviceName 和同步檔連結（存在 IndexedDB）
   ];
-  // 另外保險，掃一遍所有 fcn 開頭的 key
+  // 另外保險，掃一遍所有 fcn 開頭的 key（保留 fcnDeviceName）
   for (let i = localStorage.length - 1; i >= 0; i--) {
     const k = localStorage.key(i);
-    if (k && k.startsWith('fcn') && k !== 'fcnGithubToken' && k !== 'fcnGistDataId' && k !== 'fcnUserMode') {
+    if (k && k.startsWith('fcn') && k !== 'fcnDeviceName') {
       keys.push(k);
     }
   }
@@ -4500,180 +4717,12 @@ function wipeAllData() {
   alert(
     `✓ 已清空 ${uniq.length} 項資料\n\n` +
     '即將重新載入頁面，進入全新空白狀態。\n' +
-    '（雲端 Token 與 Gist ID 設定保留，若家人要用自己的雲端請再手動清除）'
+    '（裝置名稱與同步檔連結保留，若家人要用自己的雲端請在設定中斷連結）'
   );
 
   // 重新整理頁面
   location.reload();
 }
-
-// ── GIST SYNC ───────────────────────────────────────────────
-function gistGetConfig(){
-  return{
-    token: localStorage.getItem('gistToken')||'',
-    gistId: localStorage.getItem('gistId')||'',
-  };
-}
-function gistSetStatus(msg,color='var(--tx3)'){
-  const el=document.getElementById('gist-status');
-  if(el){el.textContent=msg;el.style.color=color;}
-}
-
-function gistSetup(){
-  const cfg=gistGetConfig();
-  const modal=document.createElement('div');
-  modal.className='mo open';
-  modal.innerHTML=`<div class="mb2" style="width:480px;">
-    <h3 style="margin-bottom:12px;">⚙ GitHub Gist 設定</h3>
-    <p style="font-size:16px;color:var(--tx2);margin-bottom:14px;line-height:1.6;">
-      設定後，點「☁ 上傳雲端」將資料儲存到你的 GitHub Gist，<br>
-      任何人開啟此網頁都可點「⬇ 從雲端讀取」看到你的最新資料。
-    </p>
-    <div class="fgrp" style="margin-bottom:10px;">
-      <label>GitHub Personal Access Token</label>
-      <input type="password" id="gs-token" value="${cfg.token}" placeholder="ghp_xxxxxxxxxxxx"
-        style="font-family:var(--mono);font-size:16px;">
-      <div class="hint">需要 gist 權限。到 GitHub → Settings → Developer settings → Personal access tokens 建立</div>
-    </div>
-    <div class="fgrp" style="margin-bottom:14px;">
-      <label>Gist ID（第一次留空，系統自動建立）</label>
-      <input type="text" id="gs-gistid" value="${cfg.gistId}" placeholder="自動建立後會填入"
-        style="font-family:var(--mono);font-size:16px;">
-    </div>
-    <div class="mba">
-      <button class="btn" onclick="this.closest('.mo').remove()">取消</button>
-      ${cfg.gistId?`<button class="btn" style="color:var(--rd)" onclick="gistClearConfig(this)">清除設定</button>`:''}
-      <button class="btn btnp" onclick="gistSaveConfig(this)">儲存設定</button>
-    </div>
-  </div>`;
-  modal.onclick=e=>{if(e.target===modal)modal.remove();};
-  document.body.appendChild(modal);
-}
-
-function gistSaveConfig(btn){
-  const token=document.getElementById('gs-token').value.trim();
-  const gistId=document.getElementById('gs-gistid').value.trim();
-  if(!token){alert('請填入 Token');return;}
-  localStorage.setItem('gistToken',token);
-  if(gistId)localStorage.setItem('gistId',gistId);
-  btn.closest('.mo').remove();
-  gistSetStatus('設定已儲存','var(--gn)');
-}
-
-function gistClearConfig(btn){
-  if(!confirm('清除 Gist 設定？'))return;
-  localStorage.removeItem('gistToken');
-  localStorage.removeItem('gistId');
-  btn.closest('.mo').remove();
-  gistSetStatus('設定已清除');
-}
-
-function gistCollectData(){
-  return{
-    exportedAt: new Date().toISOString(),
-    version: 1,
-    fcnv3: JSON.parse(localStorage.getItem('fcnv3')||'[]'),
-    fcnfxl: JSON.parse(localStorage.getItem('fcnfxl')||'[]'),
-    fcnQT: JSON.parse(localStorage.getItem('fcnQT')||'[]'),
-    fcnFD: JSON.parse(localStorage.getItem('fcnFD')||'[]'),
-    fcnFDDist: JSON.parse(localStorage.getItem('fcnFDDist')||'{}'),
-    fcnBD: JSON.parse(localStorage.getItem('fcnBD')||'[]'),
-    fcnBDDist: JSON.parse(localStorage.getItem('fcnBDDist')||'{}'),
-    fcnEV3: JSON.parse(localStorage.getItem('fcnEV3')||'[]'),
-  };
-}
-
-async function gistPush(){
-  const cfg=gistGetConfig();
-  if(!cfg.token){gistSetup();return;}
-  const btn=document.getElementById('gist-push-btn');
-  if(btn){btn.textContent='上傳中…';btn.disabled=true;}
-  gistSetStatus('上傳中…');
-  try{
-    const content=JSON.stringify(gistCollectData(),null,2);
-    let gistId=cfg.gistId;
-    let method='POST', url='https://api.github.com/gists';
-    if(gistId){method='PATCH'; url=`https://api.github.com/gists/${gistId}`;}
-    const resp=await fetch(url,{
-      method,
-      headers:{'Authorization':`token ${cfg.token}`,'Content-Type':'application/json'},
-      body:JSON.stringify({
-        description:'FCN投資管理系統資料備份',
-        public:false,
-        files:{'fcn_data.json':{content}}
-      })
-    });
-    if(!resp.ok){const e=await resp.json();throw new Error(e.message||resp.status);}
-    const j=await resp.json();
-    if(!gistId){
-      localStorage.setItem('gistId',j.id);
-      gistId=j.id;
-    }
-    const time=new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});
-    gistSetStatus(`✓ 已上傳 ${time}`,'var(--gn)');
-    localStorage.setItem('fcnlast',new Date().toLocaleDateString('zh-TW'));
-    document.getElementById('last-update').textContent=localStorage.getItem('fcnlast');
-  }catch(e){
-    gistSetStatus('上傳失敗：'+e.message,'var(--rd)');
-  }finally{
-    if(btn){btn.textContent='☁ 上傳雲端';btn.disabled=false;}
-  }
-}
-
-async function gistPull(){
-  const cfg=gistGetConfig();
-  if(!cfg.token||!cfg.gistId){
-    alert('請先設定 Token 和 Gist ID，或先上傳一次讓系統自動建立');
-    gistSetup();return;
-  }
-  if(!confirm('從雲端讀取資料？這會覆蓋本機資料！'))return;
-  const btn=document.getElementById('gist-pull-btn');
-  if(btn){btn.textContent='讀取中…';btn.disabled=true;}
-  gistSetStatus('讀取中…');
-  try{
-    const resp=await fetch(`https://api.github.com/gists/${cfg.gistId}`,{
-      headers:{'Authorization':`token ${cfg.token}`}
-    });
-    if(!resp.ok){const e=await resp.json();throw new Error(e.message||resp.status);}
-    const j=await resp.json();
-    const raw=j.files?.['fcn_data.json']?.content;
-    if(!raw)throw new Error('找不到資料檔案');
-    const data=JSON.parse(raw);
-    if(data.fcnv3) localStorage.setItem('fcnv3',JSON.stringify(data.fcnv3));
-    if(data.fcnfxl) localStorage.setItem('fcnfxl',JSON.stringify(data.fcnfxl));
-    if(data.fcnQT) localStorage.setItem('fcnQT',JSON.stringify(data.fcnQT));
-    if(data.fcnFD) localStorage.setItem('fcnFD',JSON.stringify(data.fcnFD));
-    if(data.fcnFDDist) localStorage.setItem('fcnFDDist',JSON.stringify(data.fcnFDDist));
-    if(data.fcnEV3) localStorage.setItem('fcnEV3',JSON.stringify(data.fcnEV3));
-    gistSetStatus('✓ 讀取成功，重新載入中…','var(--gn)');
-    setTimeout(()=>location.reload(),800);
-  }catch(e){
-    gistSetStatus('讀取失敗：'+e.message,'var(--rd)');
-  }finally{
-    if(btn){btn.textContent='⬇ 從雲端讀取';btn.disabled=false;}
-  }
-}
-
-// ── INIT ────────────────────────────────────────────────────
-// Show gist config status on load
-if(localStorage.getItem('gistToken')&&localStorage.getItem('gistId')){
-  gistSetStatus('☁ 雲端同步已設定');
-}
-
-function setupToken(){
-  const cur=getToken();
-  const t=prompt('請輸入 GitHub Personal Access Token\n（需要 gist 權限，存在本機不會外洩）',cur?'已設定（清空可刪除）':'');
-  if(t===null)return;
-  if(t.trim()){setToken(t.trim());alert('✓ Token 已儲存');}
-  else{localStorage.removeItem('fcnGithubToken');alert('Token 已清除');}
-}
-
-// Token 存在 localStorage，不放在程式碼裡
-// 首次使用請點左下角「🔑 設定 GitHub Token」
-(function initToken(){
-  if(!getToken()) console.log('請點左下角設定 GitHub Token');
-})();
-
 
 // ═══════════════════════════════════════════════════════════
 // ── BOND MANAGEMENT ────────────────────────────────────────
@@ -5036,9 +5085,8 @@ function initBond() { bondRender(); }
 // ── 從 Gist 抓取債券價格 ────────────────────────────────────
 async function fetchBondPrices() {
   try {
-    const token = getToken();
-    if (!token) { alert('請先設定 GitHub Token'); return null; }
-    const headers = { 'Accept':'application/vnd.github.v3+json', 'Authorization':'token '+token };
+    // 讀取公開 Gist（不需要 Token）
+    const headers = { 'Accept':'application/vnd.github.v3+json' };
     const resp = await fetch('https://api.github.com/gists/'+GIST_NAV_ID, { headers, signal: AbortSignal.timeout(10000) });
     if (!resp.ok) return null;
     const j = await resp.json();
@@ -6252,22 +6300,13 @@ function bondReportRender() {
 
 
 // ═══════════════════════════════════════════════════════════
-// ── 設定 Modal & 觀看者模式 ────────────────────────────────
+// ── 設定 Modal ─────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════
 
-function getUserMode() {
-  return localStorage.getItem('fcnUserMode') || 'owner';
-}
-
 function openSettingsModal() {
-  // 載入目前設定
-  const mode = getUserMode();
-  document.querySelector(`input[name="user-mode"][value="${mode}"]`).checked = true;
-  document.getElementById('set-token').value = getToken() || '';
-  document.getElementById('set-gist-id').value = _gistDataId || '';
-  document.getElementById('set-viewer-gist-id').value = _gistDataId || '';
-  document.getElementById('gist-id-hint').style.display = _gistDataId ? 'block' : 'none';
-  updateSettingsMode();
+  const nameEl = document.getElementById('set-device-name');
+  if (nameEl) nameEl.value = getDeviceName();
+  renderSyncFileArea();
   document.getElementById('settings-modal').classList.add('open');
 }
 
@@ -6275,96 +6314,32 @@ function closeSettingsModal() {
   document.getElementById('settings-modal').classList.remove('open');
 }
 
-function updateSettingsMode() {
-  const mode = document.querySelector('input[name="user-mode"]:checked').value;
-  document.getElementById('settings-owner').style.display = mode === 'owner' ? 'block' : 'none';
-  document.getElementById('settings-viewer').style.display = mode === 'viewer' ? 'block' : 'none';
-  // 高亮選中項
-  document.getElementById('mode-owner-label').style.borderColor = mode === 'owner' ? 'var(--ac)' : 'var(--bdr)';
-  document.getElementById('mode-owner-label').style.background = mode === 'owner' ? 'var(--gnl)' : 'var(--bg)';
-  document.getElementById('mode-viewer-label').style.borderColor = mode === 'viewer' ? 'var(--bl)' : 'var(--bdr)';
-  document.getElementById('mode-viewer-label').style.background = mode === 'viewer' ? 'var(--bll)' : 'var(--bg)';
-}
-
 async function saveSettings() {
-  const mode = document.querySelector('input[name="user-mode"]:checked').value;
-  localStorage.setItem('fcnUserMode', mode);
+  const name = document.getElementById('set-device-name')?.value.trim() || '';
+  setDeviceName(name);
+  closeSettingsModal();
+  updateSyncStatus();
+}
 
-  if (mode === 'owner') {
-    const token = document.getElementById('set-token').value.trim();
-    if (token) setToken(token);
-    closeSettingsModal();
-    alert('✓ 擁有者設定已儲存\n\n下一步：點側欄「☁ 同步雲端」首次上傳資料');
-  } else {
-    // 觀看者：儲存 Gist ID 並立即載入
-    const gistId = document.getElementById('set-viewer-gist-id').value.trim();
-    if (!gistId) { alert('請輸入 Gist ID'); return; }
-    _gistDataId = gistId;
-    localStorage.setItem('fcnGistDataId', gistId);
-    closeSettingsModal();
-    const ts = await loadFromGist();
-    if (ts) {
-      alert('✓ 已載入雲端資料！\n以後打開網頁會自動載入最新資料。');
-      location.reload();
+// 同步狀態顯示（側欄底部）
+function updateSyncStatus() {
+  const status = document.getElementById('gist-status');
+  const topStat = document.getElementById('sync-status');
+  if (status) {
+    if (_syncHandle) {
+      const ts = localStorage.getItem('fcnLastSync');
+      const tsLabel = ts ? new Date(ts).toLocaleString('zh-TW', { hour12: false }).slice(5, -3) : '尚未同步';
+      status.innerHTML = `☁ <b>${_syncFileName || '同步檔'}</b><br>最後同步：${tsLabel}`;
+      status.style.color = 'var(--gn)';
     } else {
-      alert('✗ 載入失敗\n請確認 Gist ID 正確且已設為公開');
+      status.innerHTML = '<span style="color:var(--tx3)">☁ 未連結同步檔</span>';
     }
   }
-}
-
-function copyShareLink() {
-  if (!_gistDataId) return;
-  navigator.clipboard.writeText(_gistDataId).then(() => {
-    alert('✓ Gist ID 已複製\n\n' + _gistDataId + '\n\n把這串文字傳給家人，他們在「設定」選擇觀看者模式並貼上即可。');
-  });
-}
-
-function openGistOnGitHub() {
-  if (!_gistDataId) return;
-  window.open(`https://gist.github.com/${_gistDataId}`, '_blank');
-}
-
-// 觀看者模式：每次打開網頁自動從雲端載入
-async function viewerAutoLoad() {
-  if (getUserMode() !== 'viewer') return;
-  if (!_gistDataId) return;
-  console.log('觀看者模式：自動從雲端載入...');
-  const status = document.getElementById('gist-status');
-  if (status) status.textContent = '⬇ 載入雲端資料中...';
-  try {
-    const ts = await loadFromGist();
-    if (ts) {
-      console.log('觀看者載入成功:', ts);
-      if (status) status.textContent = '✓ 觀看者模式 - 已從雲端載入';
-      // 重新渲染當前頁面
-      const activeSec = document.querySelector('.sec.active');
-      if (activeSec) {
-        const id = activeSec.id.replace('sec-', '');
-        showSec(id);
-      }
-    } else {
-      if (status) status.textContent = '✗ 載入失敗，請檢查 Gist ID';
-    }
-  } catch (e) {
-    if (status) status.textContent = '✗ 載入錯誤';
+  if (topStat) {
+    topStat.textContent = _syncHandle ? '☁' : '';
+    topStat.style.color = 'var(--gn)';
   }
 }
-
-// 啟動時自動載入（觀看者模式）
-viewerAutoLoad();
-
-// 同步狀態顯示
-(function updateSyncStatus(){
-  const status = document.getElementById('gist-status');
-  if (!status) return;
-  if (getUserMode() === 'viewer') {
-    status.innerHTML = '👀 <b>觀看者模式</b>（唯讀）';
-    status.style.color = 'var(--bl)';
-  } else if (_gistDataId) {
-    status.innerHTML = '☁ 已連結雲端';
-    status.style.color = 'var(--gn)';
-  }
-})();
 
 document.getElementById('last-update').textContent=localStorage.getItem('fcnlast')||'首次載入';
 
